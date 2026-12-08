@@ -53,6 +53,16 @@ App.InvitePage = (function () {
         return html;
     }
 
+    // Belt ladders to offer: by the student's age on the exam date once the
+    // birthdate is known (both neighbouring ladders near a boundary), otherwise
+    // the ladders the exam was set up with.
+    function rankKeysFor(dob) {
+        var examDate = (verifiedExam && verifiedExam.date) || '';
+        var byAge = App.Utils.rankGroupKeysForAge(App.Utils.ageOn(dob, examDate));
+        if (byAge.length) return byAge;
+        return (verifiedExam && verifiedExam.beltSystems) || [];
+    }
+
     function editRoute(examId, reg) {
         return '#/invite/' + examId + '/edit/' + reg.examineeId + '?t=' + encodeURIComponent(reg.token);
     }
@@ -145,9 +155,11 @@ App.InvitePage = (function () {
         // hold an Excel serial, which a date input shows as blank and which the
         // student's save would then erase.
         prefill = Object.assign({}, prefill || {});
-        ['dateOfBirth', 'trainingStartDate', 'lastExamDate'].forEach(function (k) {
+        ['dateOfBirth', 'lastExamDate'].forEach(function (k) {
             if (prefill[k]) prefill[k] = App.Utils.normalizeDate(prefill[k]);
         });
+        // Month and year only; a full date from an older record keeps its month.
+        prefill.trainingStartDate = App.Utils.normalizeMonth(prefill.trainingStartDate);
 
         var html = '<div class="invite-page">';
         html += '<div class="invite-card invite-card-wide">';
@@ -182,22 +194,28 @@ App.InvitePage = (function () {
         // edit screen straight from a saved link leaves verifiedExam unset, in
         // which case all belts are shown — the safe default, since a filtered list
         // that omitted the student's current belt would deselect it.
+        // Belts for the student's age when the birthdate is known (re-narrowed as
+        // it is typed, see bindPhotoAndSubmit); the exam's ladders otherwise.
         html += App.Utils.buildRankSelect('reg-rank', prefill.rank || '', t('rank') + ' *', {
-            beltSystems: (verifiedExam && verifiedExam.beltSystems) || []
+            beltSystems: rankKeysFor(prefill.dateOfBirth),
+            alwaysShowAll: true
         });
         html += '</div>';
 
         html += regClubSelect(t('club') + ' *', prefill.club);
 
         html += '<div class="form-row">';
-        html += regField('trainingStartDate', t('trainingStartDate'), 'date', true, prefill.trainingStartDate);
+        html += App.Utils.buildMonthYearField('reg-trainingStartDate', t('trainingStartDate'), prefill.trainingStartDate, true);
         html += regField('lastExamDate', t('lastExamDate'), 'date', true, prefill.lastExamDate);
         html += '</div>';
 
         html += regField('trainingsPerWeek', t('trainingsPerWeek'), 'number', true, prefill.trainingsPerWeek);
 
         // Prerequisites
-        html += '<div class="prerequisites-section">';
+        // Shown only where it applies — adults from kyu 4 up, and the black-belt
+        // part only for dan holders. Toggled live as the belt changes.
+        html += '<div class="prerequisites-section" id="reg-prereq"' +
+            (App.Utils.needsPrerequisites(prefill.rank) ? '' : ' hidden') + '>';
         html += '<h3 class="section-title">' + t('prerequisites') + '</h3>';
 
         // Gasshukus as structured list (at least one required) — rows populated after mount
@@ -208,7 +226,8 @@ App.InvitePage = (function () {
         html += '<button type="button" class="btn btn-sm btn-outline" id="btn-add-gasshuku">+ ' + t('addGasshuku') + '</button>';
         html += '</div>';
 
-        html += '<div class="shodan-subsection">';
+        html += '<div class="shodan-subsection" id="reg-shodan"' +
+            (App.Utils.isBlackBeltRank(prefill.rank) ? '' : ' hidden') + '>';
         html += '<h4 class="subsection-title">' + t('shodanAndAbove') + '</h4>';
         var isDan = App.Utils.isBlackBeltRank(prefill.rank);
         html += '<div class="form-group">';
@@ -240,7 +259,7 @@ App.InvitePage = (function () {
             dateOfBirth: document.getElementById('reg-dateOfBirth').value,
             rank: document.getElementById('reg-rank').value.trim(),
             club: document.getElementById('reg-club').value.trim(),
-            trainingStartDate: document.getElementById('reg-trainingStartDate').value,
+            trainingStartDate: App.Utils.readMonthYear('reg-trainingStartDate'),
             lastExamDate: document.getElementById('reg-lastExamDate').value,
             trainingsPerWeek: document.getElementById('reg-trainingsPerWeek').value,
             beltTrainings: App.Utils.readBeltTrainingsList(document.getElementById('belt-list')),
@@ -292,6 +311,24 @@ App.InvitePage = (function () {
             beltLabelEl.innerHTML = t('beltTrainings') + (isDan ? ' <span class="required-star">*</span>' : '');
         }
         if (rankEl) rankEl.addEventListener('change', updateBeltAsterisk);
+
+        // Prerequisites only for adults from kyu 4 up; the black-belt part only
+        // for dan holders.
+        function updatePrereqSections() {
+            var rank = rankEl ? rankEl.value : '';
+            var prereq = document.getElementById('reg-prereq');
+            var shodan = document.getElementById('reg-shodan');
+            if (prereq) prereq.hidden = !App.Utils.needsPrerequisites(rank);
+            if (shodan) shodan.hidden = !App.Utils.isBlackBeltRank(rank);
+        }
+        if (rankEl) rankEl.addEventListener('change', updatePrereqSections);
+
+        // The belt list follows the birthdate as it is entered.
+        var dobEl = document.getElementById('reg-dateOfBirth');
+        if (dobEl) dobEl.addEventListener('change', function () {
+            App.Utils.setRankSelectSystems('reg-rank', rankKeysFor(dobEl.value));
+            updatePrereqSections();
+        });
 
         function showPreview(url) {
             var preview = document.getElementById('reg-photo-preview');
@@ -369,12 +406,20 @@ App.InvitePage = (function () {
                 if (photoPreview) photoPreview.classList.add('field-invalid');
             }
 
-            // Gasshuku check — at least one entry with location + date
-            if (!data.gasshukus.length ||
-                !data.gasshukus.some(function (g) { return g.location && g.date; })) {
+            // Gasshukus are asked only where the prerequisites apply; what is in a
+            // hidden section is kept as it is but not checked.
+            var prereqShown = App.Utils.needsPrerequisites(data.rank);
+            var danShown = App.Utils.isBlackBeltRank(data.rank);
+            var noGasshuku = prereqShown && (!data.gasshukus.length ||
+                !data.gasshukus.some(function (g) { return g.location && g.date; }));
+            if (noGasshuku) {
                 var gList = document.getElementById('gasshuku-list');
                 if (gList) gList.classList.add('field-invalid');
             }
+            // Every filled-in row needs its kind (Israeli / international, or
+            // training / seminar): the exam requirements are counted by kind.
+            var untyped = (prereqShown ? App.Utils.markUntypedRows(document.getElementById('gasshuku-list'), 'gasshuku-row') : 0) +
+                (danShown ? App.Utils.markUntypedRows(document.getElementById('belt-list'), 'belt-row') : 0);
 
             // Error summary
             if (!hasPhoto) {
@@ -387,18 +432,22 @@ App.InvitePage = (function () {
                 errorEl.style.display = '';
                 return;
             }
-            if (!data.gasshukus.length ||
-                !data.gasshukus.some(function (g) { return g.location && g.date; })) {
+            if (noGasshuku) {
                 errorEl.textContent = t('atLeastOneGasshuku');
                 errorEl.style.display = '';
                 return;
             }
-            if (App.Utils.isBlackBeltRank(data.rank) &&
+            if (danShown &&
                 (!data.beltTrainings.length ||
                  !data.beltTrainings.some(function (b) { return b.location && b.date; }))) {
                 var bList = document.getElementById('belt-list');
                 if (bList) bList.classList.add('field-invalid');
                 errorEl.textContent = t('atLeastOneBeltTraining');
+                errorEl.style.display = '';
+                return;
+            }
+            if (untyped) {
+                errorEl.textContent = t('chooseEventType');
                 errorEl.style.display = '';
                 return;
             }
@@ -780,6 +829,13 @@ App.InvitePage = (function () {
 
         // Refresh localStorage in case the student opened their link on a new device
         savePriorRegistration(examId, examineeId, token, ex);
+
+        // Opened straight from a saved link, the exam was never verified by code.
+        // Its public details (date, belt ladders, type) still drive the form.
+        if (!verifiedExam || verifiedExam.id !== examId) {
+            try { verifiedExam = await App.Storage.getInvitationInfo(examId); }
+            catch (e) { verifiedExam = null; }
+        }
 
         container.innerHTML = buildRegistrationFormHtml(
             t('editMyRegistration'),

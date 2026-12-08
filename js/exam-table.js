@@ -330,6 +330,7 @@ App.ExamTable = (function () {
                 html += '<a href="#/exam/' + currentExamId + '/examinee/' + ex.id + '" class="examinee-name-link">';
                 html += App.Utils.escapeHtml(ex.firstName + ' ' + ex.lastName);
                 html += '</a>';
+                html += reqFlag(ex);
                 if (ex.rank) {
                     html += '<span class="examinee-rank">' + App.Utils.escapeHtml(ex.rank) + '</span>';
                 }
@@ -501,6 +502,7 @@ App.ExamTable = (function () {
             html += '<div class="focus-row-titles">';
             html += '<a href="#/exam/' + currentExamId + '/examinee/' + ex.id + '" class="focus-row-name">' +
                 esc(ex.firstName + ' ' + ex.lastName) + '</a>';
+            html += reqFlag(ex);
             if (ex.rank) html += '<span class="focus-row-sub">' + esc(ex.rank) + '</span>';
             html += prepSlot(ex);
             html += '</div>';
@@ -546,6 +548,7 @@ App.ExamTable = (function () {
         html += '<div class="focus-row-titles">';
         html += '<a href="#/exam/' + currentExamId + '/examinee/' + ex.id + '" class="focus-subject-name">' +
             esc(ex.firstName + ' ' + ex.lastName) + '</a>';
+        html += reqFlag(ex);
         html += '<span class="focus-row-sub">';
         if (ex.rank) html += esc(ex.rank);
         if (ex.targetRank && ex.targetRank !== ex.rank) html += ' → ' + esc(ex.targetRank);
@@ -1569,6 +1572,49 @@ App.ExamTable = (function () {
         return null;
     }
 
+    // --- Exam requirements not met (gasshukus / black-belt events) ---
+
+    function requirementLines(ex) {
+        return App.Utils.requirementMessages(App.Utils.checkRequirements(ex, cachedExam && cachedExam.date));
+    }
+
+    // A warning button beside the student's name; tapping it lists what is missing.
+    function reqFlag(ex) {
+        var lines = requirementLines(ex);
+        if (!lines.length) return '';
+        return '<button type="button" class="req-flag" data-id="' + ex.id + '" title="' +
+            App.Utils.escapeHtml(App.I18n.t('reqNotMet') + ': ' + lines.join(' · ')) + '">&#9888;</button>';
+    }
+
+    function showRequirementsModal(examineeId) {
+        var t = App.I18n.t;
+        var esc = App.Utils.escapeHtml;
+        var ex = cachedExaminees[examineeId];
+        if (!ex) return;
+        var lines = requirementLines(ex);
+        var html = '<div class="modal-overlay" id="req-overlay"><div class="modal">';
+        html += '<h2>&#9888; ' + t('reqNotMet') + '</h2>';
+        html += '<p class="prep-notes-source">' + esc((ex.firstName || '') + ' ' + (ex.lastName || '')) +
+            (ex.rank ? ' · ' + esc(ex.rank) : '') + '</p>';
+        html += '<ul class="req-list">';
+        lines.forEach(function (l) { html += '<li>' + esc(l) + '</li>'; });
+        html += '</ul>';
+        html += '<p class="dup-help">' + t('reqHelp') + '</p>';
+        html += '<div class="modal-actions">';
+        html += '<button class="btn btn-outline" id="btn-req-open">' + t('examineeDetails') + '</button>';
+        html += '<button class="btn btn-primary" id="btn-req-close">' + t('close') + '</button>';
+        html += '</div></div></div>';
+        var mc = document.getElementById('modal-container');
+        mc.innerHTML = html;
+        function close() { mc.innerHTML = ''; }
+        document.getElementById('btn-req-close').addEventListener('click', close);
+        document.getElementById('req-overlay').addEventListener('click', function (e) { if (e.target === this) close(); });
+        document.getElementById('btn-req-open').addEventListener('click', function () {
+            close();
+            App.Router.navigate('#/exam/' + currentExamId + '/examinee/' + examineeId);
+        });
+    }
+
     function prepSlot(ex) {
         return isPrep() ? '' : '<span class="prep-chip-slot" data-id="' + ex.id + '"></span>';
     }
@@ -1884,6 +1930,14 @@ App.ExamTable = (function () {
 
         var dupBtn = document.getElementById('btn-review-duplicates');
         if (dupBtn) dupBtn.addEventListener('click', showDuplicatesModal);
+
+        document.querySelectorAll('.req-flag').forEach(function (btn) {
+            btn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                showRequirementsModal(btn.dataset.id);
+            });
+        });
 
         document.getElementById('btn-back-list').addEventListener('click', function () {
             App.Router.navigate('#/');

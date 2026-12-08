@@ -207,7 +207,9 @@ App.Utils = (function () {
         var esc = escapeHtml;
         var keys = toBeltSystems(opts.beltSystems !== undefined ? opts.beltSystems : opts.beltSystem);
         var groups = _groupsForBeltSystems(keys, currentVal);
-        var isFiltered = groups.length < RANK_GROUPS.length;
+        // alwaysShowAll: the list may be narrowed later (setRankSelectSystems),
+        // so the escape hatch has to be there from the start.
+        var isFiltered = groups.length < RANK_GROUPS.length || !!opts.alwaysShowAll;
 
         var html = '<div class="form-group">';
         if (labelText) html += '<label for="' + id + '">' + labelText + '</label>';
@@ -244,6 +246,20 @@ App.Utils = (function () {
         });
     }
 
+    // Narrows an existing rank select to other ladders (e.g. once a birthdate is
+    // known), keeping the chosen belt — its ladder stays listed even if outside
+    // the new set. Left alone while "show all belts" is ticked.
+    function setRankSelectSystems(id, keys) {
+        var select = document.getElementById(id);
+        if (!select) return;
+        select.dataset.beltSystems = (keys || []).join(',');
+        var cb = document.querySelector('.rank-showall-cb[data-target="' + id + '"]');
+        if (cb && cb.checked) return;
+        var keep = select.value;
+        select.innerHTML = _rankOptionsHtml(_groupsForBeltSystems(keys || [], keep), keep);
+        select.value = keep;
+    }
+
     function getEmptyGrades() {
         var grades = {};
         CATEGORIES.forEach(function (cat) {
@@ -278,12 +294,209 @@ App.Utils = (function () {
         return typeof rank === 'string' && rank.indexOf('דאן') !== -1;
     }
 
-    // --- Shared location+date list widget ---
-    // Used by both gasshukus and belt-trainings. Both share the same shape — [{ location, date }].
+    // --- Rank levels, age groups and exam requirements ---
 
-    function _renderLDRow(rowClass, removeBtnClass, idx, location, date, locationPlaceholder) {
+    // { kyu: n } or { dan: n } for a belt on the adult ladder, else null. The
+    // children's ladders have no kyu numbers, so they never match.
+    function rankLevel(rank) {
+        if (typeof rank !== 'string') return null;
+        var m = rank.match(/דאן\s*(\d+)/);
+        if (m) return { dan: +m[1] };
+        m = rank.match(/קיו\s*(\d+)/);
+        if (m) return { kyu: +m[1] };
+        return null;
+    }
+
+    // The registration form's prerequisites (gasshukus): adults from kyu 4 up.
+    function needsPrerequisites(rank) {
+        var l = rankLevel(rank);
+        return !!l && (!!l.dan || l.kyu <= 4);
+    }
+
+    function _parseIso(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+        return m ? { y: +m[1], m: +m[2], d: +m[3] } : null;
+    }
+
+    // Age in fractional years on a date (YYYY-MM-DD; today when empty), or null.
+    function ageOn(dob, onDate) {
+        var b = _parseIso(normalizeDate(dob));
+        if (!b) return null;
+        var end = normalizeDate(onDate) || new Date().toISOString().slice(0, 10);
+        var e = _parseIso(end);
+        var ms = Date.UTC(e.y, e.m - 1, e.d) - Date.UTC(b.y, b.m - 1, b.d);
+        return ms / (365.2425 * 86400000);
+    }
+
+    // The belt ladders for a student's age: under 10, 10–15, 16+. Within a year
+    // of a boundary, on either side, both neighbouring ladders are offered —
+    // which one applies is the trainer's call, not the calendar's.
+    // Returns RANK_GROUPS keys, or [] when the age is unknown.
+    function rankGroupKeysForAge(age) {
+        if (age == null || isNaN(age) || age < 0) return [];
+        var keys = [];
+        if (age < 11) keys.push('kidsUnder10');
+        if (age >= 9 && age < 17) keys.push('kids10plus');
+        if (age >= 15) keys.push('adults');
+        return keys;
+    }
+
+    // ISO date `years` before iso (29 Feb falls back to 28 Feb).
+    function _yearsBefore(iso, years) {
+        var p = _parseIso(iso);
+        var y = p.y - years;
+        var d = Math.min(p.d, new Date(Date.UTC(y, p.m, 0)).getUTCDate());
+        return _isoDate(y, p.m, d);
+    }
+
+    // Whether a student meets the gasshuku / black-belt requirements for this
+    // exam, judged on their current belt:
+    //   kyu 4–1: at least one gasshuku in the 12 months before the exam.
+    //   dan 1/2/3: in each of the last 2/3/4 years before the exam, both
+    //     (A) an international gasshuku or the annual black-belt seminar, and
+    //     (B) an Israeli gasshuku or two black-belt trainings,
+    //   from separate events. A second international gasshuku can serve as the
+    //   gasshuku for (B); a second seminar counts as a black-belt training.
+    // Entries saved before types existed count as Israeli gasshuku and as an
+    // organisational black-belt training.
+    //
+    // Returns null when no rule applies (children, adults below kyu 4, 4th dan
+    // and up), otherwise { ok, problems: [{ key, from, to, missingA, missingB }] }.
+    function checkRequirements(ex, examDate) {
+        ex = ex || {};
+        var lvl = rankLevel(ex.rank);
+        if (!lvl) return null;
+        var isKyu = lvl.kyu && lvl.kyu >= 1 && lvl.kyu <= 4;
+        var isDan = lvl.dan && lvl.dan >= 1 && lvl.dan <= 3;
+        if (!isKyu && !isDan) return null;
+
+        var end = normalizeDate(examDate) || new Date().toISOString().slice(0, 10);
+        function dated(list, typeOf) {
+            return (Array.isArray(list) ? list : []).map(function (e) {
+                return { date: normalizeDate(e && e.date), type: typeOf(e || {}) };
+            }).filter(function (e) { return e.date; });
+        }
+        var gasshukus = dated(ex.gasshukus, function (g) {
+            return g.type === 'international' ? 'international' : 'israeli';
+        });
+        var trainings = dated(ex.beltTrainings, function (b) {
+            return b.type === 'seminar' ? 'seminar' : 'org';
+        });
+        function countIn(list, type, from, to) {
+            return list.filter(function (e) {
+                return e.type === type && e.date > from && e.date <= to;
+            }).length;
+        }
+
+        var problems = [];
+        if (isKyu) {
+            var from = _yearsBefore(end, 1);
+            var any = gasshukus.filter(function (g) { return g.date > from && g.date <= end; }).length;
+            if (!any) problems.push({ key: 'reqKyuGasshuku', from: from, to: end });
+        } else {
+            var years = lvl.dan + 1;
+            for (var k = 0; k < years; k++) {
+                var to = _yearsBefore(end, k);
+                var fr = _yearsBefore(end, k + 1);
+                var intl = countIn(gasshukus, 'international', fr, to);
+                var isr = countIn(gasshukus, 'israeli', fr, to);
+                var sem = countIn(trainings, 'seminar', fr, to);
+                var org = countIn(trainings, 'org', fr, to);
+                var okA = sem > 0 || intl > 0;
+                var okB;
+                if (sem > 0) okB = isr > 0 || intl > 0 || (org + sem - 1) >= 2;
+                else if (intl > 0) okB = isr > 0 || intl > 1 || org >= 2;
+                else okB = isr > 0 || org >= 2;
+                if (!okA || !okB) {
+                    problems.push({ key: 'reqDanYear', from: fr, to: to, missingA: !okA, missingB: !okB });
+                }
+            }
+        }
+        return { ok: !problems.length, problems: problems };
+    }
+
+    // Human-readable lines for checkRequirements' problems.
+    function requirementMessages(result) {
+        var t = App.I18n.t;
+        if (!result || result.ok) return [];
+        return result.problems.map(function (p) {
+            var range = formatDate(p.from) + ' – ' + formatDate(p.to);
+            if (p.key === 'reqKyuGasshuku') return t('reqKyuGasshuku') + ' (' + range + ')';
+            var missing = [];
+            if (p.missingA) missing.push(t('reqMissingA'));
+            if (p.missingB) missing.push(t('reqMissingB'));
+            return range + ': ' + t('reqMissing') + ' ' + missing.join(t('reqAnd'));
+        });
+    }
+
+    // --- Month + year field (no day) ---
+
+    // 'YYYY-MM' from a month value or any full date normalizeDate understands.
+    function normalizeMonth(value) {
+        if (value == null) return '';
+        var s = String(value).trim();
+        if (!s) return '';
+        var m = s.match(/^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/);
+        if (m && +m[2] >= 1 && +m[2] <= 12) return m[1] + '-' + (+m[2] < 10 ? '0' : '') + (+m[2]);
+        m = s.match(/^(\d{1,2})[\/.\-](\d{4})$/);
+        if (m && +m[1] >= 1 && +m[1] <= 12) return m[2] + '-' + (+m[1] < 10 ? '0' : '') + (+m[1]);
+        var full = normalizeDate(s);
+        return full ? full.slice(0, 7) : '';
+    }
+
+    function formatMonth(value) {
+        var v = normalizeMonth(value);
+        return v ? v.slice(5, 7) + '/' + v.slice(0, 4) : '';
+    }
+
+    // Two selects, month and year, in a wrapper with the given id (so a caller's
+    // "highlight the invalid field" still finds it). Read with readMonthYear(id).
+    function buildMonthYearField(id, labelText, value, required) {
+        var t = App.I18n.t;
+        var v = normalizeMonth(value);
+        var selY = v ? +v.slice(0, 4) : 0, selM = v ? +v.slice(5, 7) : 0;
+        var html = '<div class="form-group">';
+        html += '<label>' + labelText + (required ? ' <span class="required-star">*</span>' : '') + '</label>';
+        html += '<div class="month-year" id="' + id + '">';
+        html += '<select class="month-year-month" aria-label="' + t('month') + '"><option value="">' + t('month') + '</option>';
+        for (var mo = 1; mo <= 12; mo++) {
+            html += '<option value="' + mo + '"' + (mo === selM ? ' selected' : '') + '>' + (mo < 10 ? '0' : '') + mo + '</option>';
+        }
+        html += '</select>';
+        html += '<select class="month-year-year" aria-label="' + t('year') + '"><option value="">' + t('year') + '</option>';
+        var thisYear = new Date().getFullYear();
+        for (var y = thisYear; y >= 1950; y--) {
+            html += '<option value="' + y + '"' + (y === selY ? ' selected' : '') + '>' + y + '</option>';
+        }
+        html += '</select>';
+        html += '</div></div>';
+        return html;
+    }
+
+    // 'YYYY-MM', or '' unless both month and year are chosen.
+    function readMonthYear(id) {
+        var wrap = document.getElementById(id);
+        if (!wrap) return '';
+        var mo = +wrap.querySelector('.month-year-month').value;
+        var y = +wrap.querySelector('.month-year-year').value;
+        return mo && y ? y + '-' + (mo < 10 ? '0' : '') + mo : '';
+    }
+
+    // --- Shared location+date list widget ---
+    // Used by both gasshukus and belt-trainings: [{ type, location, date }].
+    // opts.types adds a kind dropdown to each row: [{ value, label }].
+
+    function _renderLDRow(rowClass, removeBtnClass, idx, location, date, locationPlaceholder, types, type) {
         var t = App.I18n.t;
         var html = '<div class="' + rowClass + '" data-idx="' + idx + '">';
+        if (types && types.length) {
+            html += '<select class="' + rowClass + '-type ld-type">';
+            html += '<option value="">' + t('chooseType') + '</option>';
+            types.forEach(function (o) {
+                html += '<option value="' + o.value + '"' + (o.value === type ? ' selected' : '') + '>' + escapeHtml(o.label) + '</option>';
+            });
+            html += '</select>';
+        }
         html += '<input type="text" class="' + rowClass + '-location" placeholder="' + locationPlaceholder + '" value="' + escapeHtml(location || '') + '">';
         html += '<input type="date" class="' + rowClass + '-date" value="' + escapeHtml(date || '') + '">';
         html += '<button type="button" class="btn btn-sm btn-danger ' + removeBtnClass + '" title="' + t('removeGasshuku') + '">&#10005;</button>';
@@ -297,9 +510,10 @@ App.Utils = (function () {
         var rowClass = opts.rowClass || 'gasshuku-row';
         var removeBtnClass = opts.removeBtnClass || 'gasshuku-remove-btn';
         var locationPlaceholder = opts.locationPlaceholder || App.I18n.t('gasshukuLocation');
+        var types = opts.types || null;
         var gList = Array.isArray(initial) && initial.length ? initial : [{ location: '', date: '' }];
         var html = '';
-        gList.forEach(function (g, idx) { html += _renderLDRow(rowClass, removeBtnClass, idx, g.location || '', g.date || '', locationPlaceholder); });
+        gList.forEach(function (g, idx) { html += _renderLDRow(rowClass, removeBtnClass, idx, g.location || '', g.date || '', locationPlaceholder, types, g.type || ''); });
         listEl.innerHTML = html;
 
         function attachRemoveHandlers() {
@@ -310,7 +524,7 @@ App.Utils = (function () {
                     var row = btn.closest('.' + rowClass);
                     if (row) row.remove();
                     if (listEl.querySelectorAll('.' + rowClass).length === 0) {
-                        listEl.insertAdjacentHTML('beforeend', _renderLDRow(rowClass, removeBtnClass, 0, '', '', locationPlaceholder));
+                        listEl.insertAdjacentHTML('beforeend', _renderLDRow(rowClass, removeBtnClass, 0, '', '', locationPlaceholder, types, ''));
                         attachRemoveHandlers();
                     }
                 });
@@ -322,7 +536,7 @@ App.Utils = (function () {
             addBtnEl.dataset.bound = '1';
             addBtnEl.addEventListener('click', function () {
                 var idx = listEl.querySelectorAll('.' + rowClass).length;
-                listEl.insertAdjacentHTML('beforeend', _renderLDRow(rowClass, removeBtnClass, idx, '', '', locationPlaceholder));
+                listEl.insertAdjacentHTML('beforeend', _renderLDRow(rowClass, removeBtnClass, idx, '', '', locationPlaceholder, types, ''));
                 attachRemoveHandlers();
             });
         }
@@ -336,13 +550,50 @@ App.Utils = (function () {
         rows.forEach(function (row) {
             var loc = row.querySelector('.' + rowClass + '-location').value.trim();
             var dt = row.querySelector('.' + rowClass + '-date').value;
-            if (loc || dt) result.push({ location: loc, date: dt });
+            var typeEl = row.querySelector('.' + rowClass + '-type');
+            var type = typeEl ? typeEl.value : '';
+            if (loc || dt) {
+                var item = { location: loc, date: dt };
+                if (type) item.type = type;
+                result.push(item);
+            }
         });
         return result;
     }
 
+    // Rows with a place or date but no kind chosen. Marks each one invalid and
+    // returns how many there were.
+    function markUntypedRows(listEl, rowClass) {
+        var n = 0;
+        (listEl ? listEl.querySelectorAll('.' + rowClass) : []).forEach(function (row) {
+            var typeEl = row.querySelector('.' + rowClass + '-type');
+            var filled = row.querySelector('.' + rowClass + '-location').value.trim() ||
+                row.querySelector('.' + rowClass + '-date').value;
+            if (typeEl && filled && !typeEl.value) {
+                typeEl.classList.add('field-invalid');
+                n++;
+            }
+        });
+        return n;
+    }
+
+    function gasshukuTypes() {
+        var t = App.I18n.t;
+        return [
+            { value: 'israeli', label: t('gasshukuIsraeli') },
+            { value: 'international', label: t('gasshukuInternational') }
+        ];
+    }
+    function beltTrainingTypes() {
+        var t = App.I18n.t;
+        return [
+            { value: 'org', label: t('bbOrgTraining') },
+            { value: 'seminar', label: t('bbAnnualSeminar') }
+        ];
+    }
+
     function renderGasshukuList(listEl, addBtnEl, initial) {
-        renderLocationDateList(listEl, addBtnEl, initial);
+        renderLocationDateList(listEl, addBtnEl, initial, { types: gasshukuTypes() });
     }
     function readGasshukuList(listEl) {
         return readLocationDateList(listEl);
@@ -350,7 +601,8 @@ App.Utils = (function () {
     function renderBeltTrainingsList(listEl, addBtnEl, initial) {
         renderLocationDateList(listEl, addBtnEl, initial, {
             rowClass: 'belt-row',
-            removeBtnClass: 'belt-remove-btn'
+            removeBtnClass: 'belt-remove-btn',
+            types: beltTrainingTypes()
         });
     }
     function readBeltTrainingsList(listEl) {
@@ -635,6 +887,18 @@ App.Utils = (function () {
         examineeMatchKey: examineeMatchKey,
         personKey: personKey,
         isPrepExam: isPrepExam,
+        rankLevel: rankLevel,
+        needsPrerequisites: needsPrerequisites,
+        ageOn: ageOn,
+        rankGroupKeysForAge: rankGroupKeysForAge,
+        checkRequirements: checkRequirements,
+        requirementMessages: requirementMessages,
+        normalizeMonth: normalizeMonth,
+        formatMonth: formatMonth,
+        buildMonthYearField: buildMonthYearField,
+        readMonthYear: readMonthYear,
+        markUntypedRows: markUntypedRows,
+        setRankSelectSystems: setRankSelectSystems,
         prepVerdict: prepVerdict,
         findDuplicateGroups: findDuplicateGroups,
         renderGasshukuList: renderGasshukuList,

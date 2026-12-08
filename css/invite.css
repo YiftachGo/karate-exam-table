@@ -258,3 +258,35 @@
 }
 
 .invite-exam-name { text-align: center; font-weight: 600; margin: -4px 0 6px; }
+
+/* Kind of gasshuku / training: its own line above place + date, since the
+   international label is long and the rows have to fit a phone. */
+.gasshuku-row,
+.belt-row { flex-wrap: wrap; }
+.gasshuku-row .ld-type,
+.belt-row .ld-type { flex: 1 1 100%; min-width: 0; }
+.gasshuku-row-location,
+.belt-row-location { flex: 2; min-width: 0; }
+.gasshuku-row-date,
+.belt-row-date { flex: 1; min-width: 0; }
+.gasshuku-row + .gasshuku-row,
+.belt-row + .belt-row { border-top: 1px dashed var(--border); padding-top: 8px; }
+
+/* Month + year (training start) */
+.month-year { display: flex; gap: 8px; }
+.month-year select { flex: 1; min-width: 0; }
+
+/* Sections shown only where they apply */
+.prerequisites-section[hidden],
+.shodan-subsection[hidden] { display: none; }
+
+/* Requirements not met — examinee card */
+.req-warning {
+    background: #fff8e1;
+    border: 1px solid #ffcc80;
+    color: #5d4037;
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    margin-bottom: 12px;
+}
+.req-warning ul { margin: 6px 0 0; padding-inline-start: 20px; }

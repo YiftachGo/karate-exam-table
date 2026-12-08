@@ -66,7 +66,7 @@ App.ExamineeDetail = (function () {
         html += clubSelectGroup(t('club'), ex.club || '');
 
         html += '<div class="form-row">';
-        html += formGroup('trainingStartDate', t('trainingStartDate'), 'date', App.Utils.normalizeDate(ex.trainingStartDate));
+        html += App.Utils.buildMonthYearField('field-trainingStartDate', t('trainingStartDate'), ex.trainingStartDate, false);
         html += formGroup('lastExamDate', t('lastExamDate'), 'date', App.Utils.normalizeDate(ex.lastExamDate));
         html += '</div>';
 
@@ -75,6 +75,14 @@ App.ExamineeDetail = (function () {
         // Prerequisites section
         html += '<div class="prerequisites-section">';
         html += '<h3 class="section-title">' + t('prerequisites') + '</h3>';
+
+        // Requirements for this exam not met, as saved (see checkRequirements).
+        var reqLines = App.Utils.requirementMessages(App.Utils.checkRequirements(ex, exam.date));
+        if (reqLines.length) {
+            html += '<div class="req-warning"><strong>&#9888; ' + t('reqNotMet') + '</strong><ul>';
+            reqLines.forEach(function (line) { html += '<li>' + App.Utils.escapeHtml(line) + '</li>'; });
+            html += '</ul></div>';
+        }
 
         // Gasshuku list (structured entries: location + date)
         html += '<div class="form-group">';
@@ -353,7 +361,7 @@ App.ExamineeDetail = (function () {
             rank: document.getElementById('field-rank').value,
             targetRank: document.getElementById('field-targetRank').value,
             club: document.getElementById('field-club').value.trim(),
-            trainingStartDate: document.getElementById('field-trainingStartDate').value,
+            trainingStartDate: App.Utils.readMonthYear('field-trainingStartDate'),
             lastExamDate: document.getElementById('field-lastExamDate').value,
             trainingsPerWeek: document.getElementById('field-trainingsPerWeek').value,
             beltTrainings: App.Utils.readBeltTrainingsList(document.getElementById('belt-list')),

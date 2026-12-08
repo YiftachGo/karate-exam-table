@@ -498,6 +498,19 @@ App.Storage = (function () {
         });
     }
 
+    // An exam's public invitation details without checking a code — for the
+    // self-edit page, whose secret is the edit token instead. null if none.
+    async function getInvitationInfo(examId) {
+        var doc = await App.db.collection('examInvitations').doc(examId).get();
+        if (!doc.exists) return null;
+        var inv = doc.data();
+        return {
+            id: examId, name: inv.name, date: inv.date,
+            beltSystems: App.Utils.toBeltSystems(inv.beltSystems || inv.beltSystem),
+            examType: inv.examType || ''
+        };
+    }
+
     async function verifyInvitationCode(examId, code) {
         // Read from the public examInvitations collection — never from the full exam doc
         var doc = await App.db.collection('examInvitations').doc(examId).get();
@@ -834,7 +847,7 @@ App.Storage = (function () {
             dateOfBirth: dob,
             club: club,
             currentRank: resolvedRank,
-            trainingStartDate: App.Utils.normalizeDate(examineeData.trainingStartDate),
+            trainingStartDate: App.Utils.normalizeMonth(examineeData.trainingStartDate),
             trainingsPerWeek: examineeData.trainingsPerWeek || '',
             // A prep session is not an exam: the student's last exam is still
             // the one they reported (or the one already on file), never the date
@@ -1737,6 +1750,7 @@ App.Storage = (function () {
         addTrainerByEmail: addTrainerByEmail,
         generateInvitationCode: generateInvitationCode,
         syncInvitationDoc: syncInvitationDoc,
+        getInvitationInfo: getInvitationInfo,
         verifyInvitationCode: verifyInvitationCode,
         selfRegisterExaminee: selfRegisterExaminee,
         getSelfRegistration: getSelfRegistration,
