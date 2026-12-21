@@ -1,5 +1,26 @@
 var App = window.App || {};
 
+// ---- Installable app (PWA) ----
+// Caught as early as possible: Chrome/Edge/Android fire this once, before or
+// soon after the page loads, when the site can be installed.
+App._installPrompt = null;
+window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    App._installPrompt = e;
+    if (App.updateInstallButton) App.updateInstallButton();
+});
+window.addEventListener('appinstalled', function () {
+    App._installPrompt = null;
+    App._installed = true;
+    if (App.updateInstallButton) App.updateInstallButton();
+    if (App.showToast) App.showToast(App.I18n.t('appInstalled'));
+});
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+}
+
 App.init = async function () {
     var settings = App.Storage.getSettings();
     App.I18n.setLang(settings.language || 'he');
@@ -23,6 +44,8 @@ App.init = async function () {
         App.updateHeader();
         App.Router.resolve();
     });
+
+    document.getElementById('btn-install').addEventListener('click', App.installApp);
 
     document.getElementById('btn-logout').addEventListener('click', function () {
         App.Auth.signOut();
@@ -89,6 +112,7 @@ App.updateHeader = function () {
     langBtn.textContent = App.I18n.getLang() === 'he' ? 'EN' : 'עב';
 
     App.updateHeaderAuth();
+    App.updateInstallButton();
 };
 
 App.updateHeaderAuth = function () {
@@ -105,6 +129,57 @@ App.updateHeaderAuth = function () {
         userDisplay.style.display = 'none';
         logoutBtn.style.display = 'none';
     }
+};
+
+App.isStandaloneApp = function () {
+    return !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true;
+};
+
+App.isIOS = function () {
+    var ua = navigator.userAgent || '';
+    return /iphone|ipad|ipod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+};
+
+// The header button shows only when installing is possible and the app is
+// not already running installed: Chrome/Edge/Android (native prompt) or
+// iPhone/iPad (instructions, since Safari has no install prompt).
+App.updateInstallButton = function () {
+    var btn = document.getElementById('btn-install');
+    if (!btn) return;
+    var show = !App._installed && !App.isStandaloneApp() && (!!App._installPrompt || App.isIOS());
+    btn.style.display = show ? '' : 'none';
+    var label = App.I18n.t('installApp');
+    btn.title = label;
+    btn.innerHTML = '<span aria-hidden="true">⬇</span><span class="btn-install-text">' + label + '</span>';
+};
+
+App.installApp = function () {
+    var t = App.I18n.t;
+    if (App._installPrompt) {
+        var p = App._installPrompt;
+        App._installPrompt = null;
+        p.prompt();
+        p.userChoice.then(function () { App.updateInstallButton(); });
+        App.updateInstallButton();
+        return;
+    }
+    var old = document.getElementById('install-overlay');
+    if (old) old.remove();
+    var steps = App.isIOS() ? t('installIosSteps') : t('installOtherSteps');
+    var overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.id = 'install-overlay';
+    overlay.innerHTML = '<div class="modal install-modal">' +
+        '<img src="icons/icon-192.png" alt="" class="install-modal-icon">' +
+        '<h2>' + t('installAppTitle') + '</h2>' +
+        '<p>' + steps + '</p>' +
+        '<div class="modal-actions"><button class="btn btn-primary" id="install-close">' + t('close') + '</button></div>' +
+        '</div>';
+    document.body.appendChild(overlay);
+    overlay.addEventListener('click', function (e) {
+        if (e.target === overlay || e.target.id === 'install-close') overlay.remove();
+    });
 };
 
 App.showToast = function (message) {

@@ -407,3 +407,10 @@ input:focus, select:focus, textarea:focus {
     white-space: nowrap;
     vertical-align: middle;
 }
+
+/* Install-app button + instructions */
+#btn-install { display: inline-flex; align-items: center; gap: 6px; }
+.install-modal { max-width: 380px; text-align: center; }
+.install-modal-icon { width: 72px; height: 72px; border-radius: 16px; margin-bottom: 8px; }
+.install-modal p { line-height: 1.6; margin: 8px 0 0; }
+.install-modal .modal-actions { justify-content: center; }

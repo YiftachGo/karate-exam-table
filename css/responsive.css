@@ -27,6 +27,10 @@
         font-size: 1.1rem;
     }
 
+    .btn-install-text {
+        display: none;
+    }
+
     .exam-grid {
         grid-template-columns: 1fr;
     }

@@ -243,6 +243,11 @@ App.I18n = (function () {
             dupKeepGraded: 'הרשומה שיש לה ציונים חייבת להישאר — בחרו בה.',
             mergeRecords: 'איחוד',
             notSamePerson: 'לא אותו אדם',
+            installApp: 'התקנת אפליקציה',
+            installAppTitle: 'התקנת האפליקציה',
+            installIosSteps: 'באייפון / אייפד (בספארי): לחצו על כפתור השיתוף ⬆︎ בתחתית המסך, ואז על "הוספה למסך הבית".',
+            installOtherSteps: 'בכרום או אדג׳: פתחו את תפריט הדפדפן (⋮) ובחרו „התקנת אפליקציה” או "הוספה למסך הבית".',
+            appInstalled: 'האפליקציה הותקנה',
             // Registration fields / exam requirements
             month: 'חודש',
             year: 'שנה',
@@ -608,6 +613,11 @@ App.I18n = (function () {
             dupKeepGraded: 'The record with grades must be the one kept — select it.',
             mergeRecords: 'Merge',
             notSamePerson: 'Not the same person',
+            installApp: 'Install app',
+            installAppTitle: 'Install the app',
+            installIosSteps: 'On iPhone / iPad (in Safari): tap the Share button ⬆︎ at the bottom of the screen, then “Add to Home Screen”.',
+            installOtherSteps: 'In Chrome or Edge: open the browser menu (⋮) and choose “Install app” or “Add to Home screen”.',
+            appInstalled: 'App installed',
             // Registration fields / exam requirements
             month: 'Month',
             year: 'Year',
