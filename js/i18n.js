@@ -246,7 +246,7 @@ App.I18n = (function () {
             installApp: 'התקנת אפליקציה',
             installAppTitle: 'התקנת האפליקציה',
             installIosSteps: 'באייפון / אייפד (בספארי): לחצו על כפתור השיתוף ⬆︎ בתחתית המסך, ואז על "הוספה למסך הבית".',
-            installOtherSteps: 'בכרום או אדג׳: פתחו את תפריט הדפדפן (⋮) ובחרו „התקנת אפליקציה” או "הוספה למסך הבית".',
+            installOtherSteps: 'בכרום או אדג׳: פתחו את תפריט הדפדפן (⋮) ובחרו "התקנת אפליקציה" או "הוספה למסך הבית".',
             appInstalled: 'האפליקציה הותקנה',
             // Registration fields / exam requirements
             month: 'חודש',
