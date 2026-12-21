@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Kanji drawn with Noto Serif JP (Black) - PNGs are rendered from this file -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d32f2f"/><stop offset="1" stop-color="#7f0000"/></linearGradient></defs>
+  <rect width="512" height="512" fill="url(#g)"/>
+  <g transform="translate(256 256) scale(0.8) translate(-256 -256)"><text x="256" y="168" text-anchor="middle" font-family="Noto Serif JP, Yu Mincho, serif" font-weight="900" font-size="104" letter-spacing="2" fill="#141414" >段級位</text><g transform="translate(256 292) scale(0.8) translate(-256 -206)" stroke="#ffffff" stroke-width="10" stroke-linejoin="round">
+    <g transform="rotate(24 256 236)"><rect x="230" y="236" width="56" height="168" rx="6" fill="#141414"/></g>
+    <g transform="rotate(-24 256 236)"><rect x="226" y="236" width="56" height="168" rx="6" fill="#141414"/></g>
+    <path d="M96 176 Q256 150 416 176 L416 236 Q256 210 96 236 Z" fill="#141414"/>
+    <rect x="212" y="162" width="88" height="88" rx="14" fill="#141414" transform="rotate(-8 256 206)"/>
+  </g></g>
+</svg>
